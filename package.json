@@ -152,6 +152,7 @@
   "devDependencies": {
     "@vitest/coverage-v8": "^5.1.2",
     "dotenv": "^16.4.5",
+    "esbuild": "^0.28.2",
     "eslint-plugin-jsdoc": "^50.6.0",
     "nock": "^14.0.17",
     "typedoc": "^0.26.11",
