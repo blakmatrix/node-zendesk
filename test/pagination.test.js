@@ -35,6 +35,7 @@ describe('Zendesk Client Pagination', () => {
 
   it(
     'should fetch all test items even with pagination applied/forced',
+    {timeout: 20_000},
     async () => {
       const {nockDone} = await nockBack('pagination_test_execute.json');
       const paginatedClient = setupClient({query: {page: {size: 1}}});
@@ -47,7 +48,6 @@ describe('Zendesk Client Pagination', () => {
 
       nockDone();
     },
-    {timeout: 20_000},
   );
 
   afterAll(async () => {
