@@ -58,17 +58,19 @@ class Transporter {
     const method = 'POST';
     const isStream = file instanceof require('node:stream').Stream;
     const isFormData = file instanceof FormData;
+    const isBinaryData =
+      file instanceof ArrayBuffer || ArrayBuffer.isView(file);
     const headers = this.getHeadersForRequest();
 
     if (isFormData) {
       headers['Content-Type'] = 'multipart/form-data';
     }
 
-    if (isStream) {
+    if (isStream || isBinaryData) {
       headers['Content-Type'] = 'application/binary';
     }
 
-    const isDirectUpload = isStream || isFormData;
+    const isDirectUpload = isStream || isFormData || isBinaryData;
     const options = {
       ...this.options,
       headers,
