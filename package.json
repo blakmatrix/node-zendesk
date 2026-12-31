@@ -150,7 +150,7 @@
   },
   "dependencies": {},
   "devDependencies": {
-    "@vitest/coverage-v8": "^2.1.6",
+    "@vitest/coverage-v8": "^5.1.2",
     "dotenv": "^16.4.5",
     "eslint-plugin-jsdoc": "^50.6.0",
     "nock": "^14.0.17",
