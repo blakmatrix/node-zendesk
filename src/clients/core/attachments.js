@@ -78,7 +78,7 @@ class Attachments extends Client {
    * const response = await client.attachments.redactAttachmentComment(1, 2, 3);
    */
   async redactAttachmentComment(ticketID, commentID, attachmentID) {
-    return super.delete(
+    return this.put(
       [
         'tickets',
         ticketID,

@@ -2,6 +2,149 @@
 const {Client} = require('../client');
 
 /**
+ * @param {unknown} value - Value to inspect.
+ * @returns {boolean} Whether the value is a non-array object.
+ */
+const isObject = (value) =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * @param {unknown} value - Value to inspect.
+ * @param {string} key - Property name.
+ * @returns {boolean} Whether the object owns the property.
+ */
+const hasOwn = (value, key) => isObject(value) && Object.hasOwn(value, key);
+
+/**
+ * @param {string|number|Array<string|number>} value - IDs to serialize.
+ * @returns {string} Comma-separated IDs.
+ */
+const serializeIds = (value) =>
+  Array.isArray(value) ? value.join(',') : value.toString();
+
+/**
+ * @param {unknown} ids - IDs in array, string, or `{ids}` / `{external_ids}` form.
+ * @returns {{ids: string}|{external_ids: string}|undefined} Query parameters for the IDs.
+ */
+const getIdQuery = (ids) => {
+  if (typeof ids === 'string' || typeof ids === 'number') {
+    return {ids: ids.toString()};
+  }
+
+  if (Array.isArray(ids) && ids.every((id) => typeof id !== 'object')) {
+    return {ids: serializeIds(ids)};
+  }
+
+  if (hasOwn(ids, 'ids')) {
+    return {ids: serializeIds(ids.ids)};
+  }
+
+  if (hasOwn(ids, 'external_ids')) {
+    return {external_ids: serializeIds(ids.external_ids)};
+  }
+
+  return undefined;
+};
+
+/**
+ * @param {unknown} value - Candidate batch payload.
+ * @returns {boolean} Whether every item already identifies a user.
+ */
+const isIdentifiedUserList = (value) =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.every((user) => hasOwn(user, 'id') || hasOwn(user, 'external_id'));
+
+/**
+ * @param {unknown} ids - User IDs to zip.
+ * @param {Array<object>} updates - Per-user update objects.
+ * @returns {Array<object>} User updates that include `id` or `external_id`.
+ */
+const zipUsersWithIds = (ids, updates) => {
+  const query = getIdQuery(ids);
+  if (!query) {
+    throw new Error('User IDs are required to match user updates.');
+  }
+
+  const key = query.external_ids ? 'external_id' : 'id';
+  const values = (query.external_ids || query.ids).split(',');
+
+  if (values.length !== updates.length) {
+    throw new Error(
+      'The number of user IDs must match the number of user updates.',
+    );
+  }
+
+  return updates.map((update, index) => ({
+    [key]:
+      key === 'id' ? Number(values[index]) || values[index] : values[index],
+    ...update,
+  }));
+};
+
+/**
+ * Builds the Zendesk update_many request from the supported call styles.
+ * @param {unknown} idsOrUsers - IDs, identified users, or a bulk/batch payload.
+ * @param {unknown} users - Optional update payload.
+ * @returns {{resource: Array, body: object}} PUT resource path and JSON body.
+ */
+const toUpdateManyRequest = (idsOrUsers, users) => {
+  const secondArgumentMissing =
+    users === undefined || (Array.isArray(users) && users.length === 0);
+
+  if (secondArgumentMissing) {
+    if (hasOwn(idsOrUsers, 'users') || isIdentifiedUserList(idsOrUsers)) {
+      return {
+        resource: ['users', 'update_many'],
+        body: Array.isArray(idsOrUsers) ? {users: idsOrUsers} : idsOrUsers,
+      };
+    }
+
+    if (
+      hasOwn(idsOrUsers, 'user') &&
+      (hasOwn(idsOrUsers, 'ids') || hasOwn(idsOrUsers, 'external_ids'))
+    ) {
+      return {
+        resource: ['users', 'update_many', getIdQuery(idsOrUsers)],
+        body: {user: idsOrUsers.user},
+      };
+    }
+
+    throw new Error(
+      'Not enough arguments; provide user IDs and updates, or a {users} payload.',
+    );
+  }
+
+  const query = getIdQuery(idsOrUsers);
+  if (!query) {
+    throw new Error('The first argument must be user IDs or external IDs.');
+  }
+
+  if (Array.isArray(users)) {
+    return {
+      resource: ['users', 'update_many'],
+      body: {users: zipUsersWithIds(idsOrUsers, users)},
+    };
+  }
+
+  if (hasOwn(users, 'users')) {
+    const batch = isIdentifiedUserList(users.users)
+      ? users.users
+      : zipUsersWithIds(idsOrUsers, users.users);
+
+    return {
+      resource: ['users', 'update_many'],
+      body: {users: batch},
+    };
+  }
+
+  return {
+    resource: ['users', 'update_many', query],
+    body: hasOwn(users, 'user') ? users : {user: users},
+  };
+};
+
+/**
  * @typedef {object} User
  * @property {boolean} active - false if the user has been deleted
  * @property {string} [alias] - An alias displayed to end users
@@ -217,62 +360,24 @@ class Users extends Client {
 
   /**
    * Updates multiple users.
-   * @param {...*} arguments_ - Arguments including optional IDs and user details.
-   * @returns {Promise<{response: object, result: Array<User>}>} An array of updated user details.
-   * @throws {Error} Throws an error if not enough arguments are provided.
+   * @param {Array<number|string>|string|object} idsOrUsers - User IDs, a comma-separated ID string, `{ids}` / `{external_ids}`, a `{users}` batch payload, or identified user objects.
+   * @param {object|Array<object>} [users] - Fields to apply to every listed user, a `{user}` / `{users}` payload, or per-user updates matching `idsOrUsers`.
+   * @returns {Promise<{response: object, result: object}>} The job status for the bulk update.
+   * @throws {Error} Throws an error if the arguments cannot be turned into a Zendesk bulk or batch update.
    * @see {@link https://developer.zendesk.com/api-reference/ticketing/users/users/#update-many-users}
    * @example
+   * // Apply a different change to each user. IDs are zipped with the updates.
    * const updatedUsers = await client.users.updateMany([12345, 67890], [{name: 'John Doe'}, {name: 'Jane Smith'}]);
+   * @example
+   * // Apply the same change to many users.
+   * await client.users.updateMany([12345, 67890], {tags: ['vip']});
+   * @example
+   * // Batch update where each user object already includes an ID.
+   * await client.users.updateMany({users: [{id: 12345, name: 'John Doe'}, {id: 67890, name: 'Jane Smith'}]});
    */
-  async updateMany(...arguments_ /* Optional ids, users, cb */) {
-    if (arguments_.length < 2) {
-      throw new Error('Not enough arguments; at least two expected.');
-    }
-
-    const ids = arguments_[0];
-    const users = arguments_.length === 2 ? arguments_[0] : arguments_[1];
-
-    if (arguments_.length === 2) {
-      return this.put(['users', 'update_many'], users);
-    }
-
-    if (!ids) {
-      return this.put(['users', 'update_many'], users);
-    }
-
-    if (typeof ids === 'string') {
-      return this.put(
-        ['users', 'update_many', '?ids=' + ids.toString()],
-        users,
-      );
-    }
-
-    if (typeof ids === 'object') {
-      if (Array.isArray(ids)) {
-        return this.put(
-          ['users', 'update_many', '?ids=' + ids.join(',')],
-          users,
-        );
-      }
-
-      if (ids.hasOwn(ids, 'ids')) {
-        return this.put(
-          ['users', 'update_many', '?ids=' + ids.ids.toString()],
-          users,
-        );
-      }
-
-      if (ids.hasOwn(ids, 'external_ids')) {
-        return this.put(
-          [
-            'users',
-            'update_many',
-            '?external_ids=' + ids.external_ids.toString(),
-          ],
-          users,
-        );
-      }
-    }
+  async updateMany(idsOrUsers, users) {
+    const request = toUpdateManyRequest(idsOrUsers, users);
+    return this.put(request.resource, request.body);
   }
 
   /**
