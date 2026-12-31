@@ -1,6 +1,6 @@
 # Custom Transport Configuration
 
-If you prefer not to use the default `cross-fetch`, you can configure a custom transport. Here's an example using `axios`:
+If you prefer not to use the default `fetch`, you can configure a custom transport. Here's an example using `axios`:
 
 ```js
 const transportConfigUsingAxios = {
@@ -59,4 +59,4 @@ async function foo() {
 foo();
 ```
 
-This example demonstrates how to set up a client using `axios` as the transport mechanism instead of the default `cross-fetch`.
+This example demonstrates how to set up a client using `axios` as the transport mechanism instead of the default `fetch`.
