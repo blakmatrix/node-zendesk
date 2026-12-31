@@ -322,8 +322,8 @@ class Users extends Client {
    * await client.users.destroyMany([12345, 67890]);
    */
   async destroyMany(...arguments_) {
-    if (arguments_.length < 2) {
-      throw new Error('Not enough arguments; at least two expected.');
+    if (arguments_.length === 0) {
+      throw new Error('Not enough arguments; at least one expected.');
     }
 
     const ids = arguments_[0];
@@ -352,14 +352,14 @@ class Users extends Client {
         );
       }
 
-      if (ids.hasOwn(ids, 'ids')) {
+      if (Object.hasOwn(ids, 'ids')) {
         return super.delete(
           ['users', 'destroy_many', '?ids=' + ids.ids.toString()],
           users,
         );
       }
 
-      if (ids.hasOwn(ids, 'external_ids')) {
+      if (Object.hasOwn(ids, 'external_ids')) {
         return super.delete(
           [
             'users',
