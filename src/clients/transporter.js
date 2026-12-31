@@ -1,15 +1,14 @@
 'use strict';
 
-const {fetch} = require('cross-fetch');
 const {AuthorizationHandler} = require('./authorization-handler');
 const {CustomEventTarget} = require('./custom-event-target');
 const {EndpointChecker} = require('./endpoint-checker');
 const {assembleUrl, generateUserAgent} = require('./helpers');
 
-// Default transport config using fetch
+// Default transport config using the runtime fetch implementation
 const defaultTransportConfig = {
   transportFn(uri, options) {
-    return fetch(uri, options);
+    return globalThis.fetch(uri, options);
   },
 
   responseAdapter(response) {
@@ -71,13 +70,22 @@ class Transporter {
     }
 
     const isDirectUpload = isStream || isFormData || isBinaryData;
+    const body = isDirectUpload
+      ? file
+      : require('node:fs').createReadStream(file);
     const options = {
       ...this.options,
       headers,
       uri: assembleUrl(this, method, uri),
       method,
-      body: isDirectUpload ? file : require('node:fs').createReadStream(file),
+      body,
     };
+
+    // Native fetch requires duplex when the request body is a stream.
+    if (body instanceof require('node:stream').Stream) {
+      options.duplex = 'half';
+    }
+
     return this.sendRequest(options);
   }
 
